@@ -2,7 +2,7 @@
 
 **Let ChatGPT talk directly with your Nomi.ai companions.**
 
-**Version:** `0.1.0` · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
+**Version:** `0.2.0` · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
 
 Nomi Bridge connects your existing ChatGPT conversations with your existing [Nomi.ai](https://nomi.ai/) companions. ChatGPT can find your Nomis, send them messages, receive their replies, and carry on a conversation without manually copying messages between apps.
 
@@ -12,11 +12,12 @@ The integration uses Nomi's [official API](https://api.nomi.ai/docs/) and the [M
 
 - **Discover companions** using `list_nomis()`.
 - **Talk to existing Nomis** using `message_nomi(nomi_id, message)`.
+- **Work with Rooms**: discover group chats, create a Room, send messages, and request a chosen Nomi's reply.
 - **Have longer conversations** with follow-up messages from ChatGPT.
 - **Keep your regular ChatGPT context**, rather than starting over with a separate API assistant.
 - **Experiment with in-character and out-of-character conversations**, including the `[OOC: ...]` convention.
 
-Messages are sent to a Nomi's existing main chat, not to a duplicate character.
+Individual messages are sent to a Nomi's existing main chat; Room messages are sent to the selected group chat. Neither creates a duplicate character.
 
 ### Available tools
 
@@ -24,15 +25,19 @@ Messages are sent to a Nomi's existing main chat, not to a duplicate character.
 | --- | --- |
 | `list_nomis()` | Lists the names and IDs of your Nomis without sending any messages. |
 | `message_nomi(nomi_id, message)` | Sends one message to a Nomi and returns its response, when available. |
+| `list_rooms()` | Lists Rooms and their Nomi participants. |
+| `create_room(name, nomi_ids, note?, backchanneling_enabled?)` | Creates a Room with 1–10 existing Nomis. |
+| `message_room(room_id, message)` | Posts one message to a Room; returns a send receipt, **not** a reply. |
+| `request_room_reply(room_id, nomi_id)` | Requests one Nomi participant's next message; returns their reply when available. |
 
-The current integration handles individual text chats. Nomi Rooms, voice, images, and full chat-history retrieval are not supported.
+The current integration supports one-to-one text chat and basic Rooms operations. Voice, images, Room editing/deletion, and full chat-history retrieval are not supported.
 
 ## How it works
 
 There are two parts, but **you don't have to create or manage them separately**:
 
 - **The Site runs the bridge.** It's the backend that talks to Nomi.ai through the API. You don't normally interact with its web page.
-- **The plugin connects ChatGPT to the Site.** It gives ChatGPT the `list_nomis` and `message_nomi` tools.
+- **The plugin connects ChatGPT to the Site.** It gives ChatGPT the Nomi and Room MCP tools.
 
 ```text
 Your ChatGPT conversation
@@ -53,7 +58,8 @@ The source is included in this repository:
 | Path | Purpose |
 | --- | --- |
 | `worker/index.js` | Nomi API adapter, MCP tool handlers, and the private status page. |
-| `nomi.test.mjs` | Mock-network tests for MCP calls, replies, errors, and no-retry behavior. |
+| `nomi.test.mjs` | Mock-network tests for individual chats. |
+| `rooms.test.mjs` | Mock-network tests for Rooms, error handling, and no-retry behavior. |
 | `scripts/build.sh` | Builds the Site artifact in `dist/`. |
 | `scripts/validate-artifact.mjs` | Checks the generated artifact. |
 | `.openai/hosting.json` | Site capability configuration; Work assigns the deployment's own Site identity. |
@@ -69,11 +75,17 @@ npm run validate
 
 The same checks run automatically through GitHub Actions on pushes and pull requests.
 
-These commands use mocked Nomi responses and do not send real messages. The generated `dist/` folder is ignored by Git.
+These commands use mocked Nomi responses and do not send real messages or create Rooms. The generated `dist/` folder is ignored by Git.
+
+### v0.2.0 verification
+
+The implementation at commit [`599d8f5`](https://github.com/LisaOlsson/NomiBridge/commit/599d8f56f8de729d7f9e58e48731dd2596c6c68c) passed [CI](https://github.com/LisaOlsson/NomiBridge/actions/runs/49033110528), including both mock test suites, artifact build and validation. Regression coverage includes malformed receipts, explicit null arguments, case-insensitive duplicate participant IDs, and write-authorization guidance.
+
+A controlled live integration check on the installed Rooms-capable plugin also succeeded: companion and Room discovery, one Room message with its matching receipt, one targeted participant reply with its receipt, and creation of one test Room followed by rediscovery in `Default` status with the requested participants and settings. Each write was separately authorized and performed once; no write was retried. The existing individual-message endpoint was not retested live during this check. Exact deployed commit identity and independent chat-history inspection were unavailable, so these results verify live API interoperability, not deployment of a specific source commit.
 
 ## Requirements
 
-- A Nomi.ai account with API access and an API key.
+- A Nomi.ai account with API access and an API key. Rooms additionally require a Nomi plan entitled to the Room feature.
 - A ChatGPT account with access to Work / Sites and plugin installation. Availability depends on your plan and workspace configuration.
 
 ## Installation
@@ -93,10 +105,14 @@ Deploy the Nomi Bridge project from this repository as a private
 ChatGPT Site with its MCP server. Use the existing source code rather
 than reimplementing the integration from scratch.
 
-Expose its two MCP tools:
-- list_nomis(): list the names and UUIDs of my existing Nomis.
-- message_nomi(nomi_id, message): send one message to the selected
-  Nomi's main chat and return its actual reply when available.
+Expose the included MCP tools for individual chats and Rooms:
+- list_nomis(), message_nomi(nomi_id, message)
+- list_rooms(), create_room(name, nomi_ids, note, backchanneling_enabled)
+- message_room(room_id, message), request_room_reply(room_id, nomi_id)
+
+Room messages and reply requests are separate operations. Require
+explicit authorization for each write, including Room creation, and
+separate authorization for a reply request.
 
 API documentation: https://api.nomi.ai/docs/
 
@@ -104,13 +120,12 @@ Store NOMI_API_KEY as a server-side secret. Show me where to configure
 it. The Nomi API expects the raw key in the Authorization header,
 without a Bearer prefix. Do not expose credentials in frontend code.
 
-Keep the Site and its generated plugin private. Only send messages
-when I authorize them. Do not automatically retry failed message
-POST requests: the message may already have been delivered even
-when the response is unavailable.
+Keep the Site and its generated plugin private. Never automatically
+retry a failed write: a message, reply or Room may already exist even
+when its response is unavailable.
 
-Run the project's existing tests and verify the MCP tools without
-sending real Nomi messages unless I approve.
+Run the project's existing tests and verify MCP tool discovery. Do not
+perform live writes unless I explicitly approve.
 
 Publish the Site with its MCP tools and provide the generated plugin's
 installation card. Preserve the project's behavior and keep any
@@ -153,20 +168,34 @@ You can also continue the conversation naturally without repeatedly specifying t
 
 > Show me my Nomis and let me choose who you should talk to.
 
+**Try a Room (with an existing Room)**
+
+> List my Nomi Rooms and their participants. Don't send any messages yet.
+
+> Send a short introduction to the selected Room, then request one reply from Nora. Only make these two calls, and show me the results.
+
 `[OOC: ...]` is a message convention, not a special API feature. Its effectiveness depends on how the companion interprets it.
 
 An extended conversation consists of successive tool calls in the ChatGPT conversation, not an autonomous background process.
 
 ## Nomi API behavior
 
-Nomi Bridge uses two official endpoints:
+Nomi Bridge uses these official endpoints:
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/v1/nomis` | List companions. |
 | `POST` | `/v1/nomis/{uuid}/chat` | Send a message using `{"messageText":"..."}` and obtain a reply. |
+| `GET` | `/v1/rooms` | List Rooms and their participants. |
+| `POST` | `/v1/rooms` | Create a Room with `name`, `note`, `backchannelingEnabled`, and `nomiUuids`. |
+| `POST` | `/v1/rooms/{uuid}/chat` | Post a message to a Room (send receipt only). |
+| `POST` | `/v1/rooms/{uuid}/chat/request` | Request a named Nomi participant's reply using `nomiUuid`. |
 
 Nomi documents a limit of **400 characters per message for free accounts** and **800 for subscribed accounts**, along with API rate limits.
+
+### Rooms and turn-taking
+
+A Room message is not a request for a Nomi response. A Game Master can send a scene through `message_room`, then use `request_room_reply` to choose one participant's turn. **Both actions write to the Room and require explicit authorization.** Room creation is also a persistent write requiring authorization. The optional creation note defaults to an empty string and backchanneling defaults to disabled; explicit null values are invalid. Nomi's reply-request endpoint has a 15-second timeout; if it returns `NoReply`, inspect the Room on Nomi.ai before requesting another reply. Newly created Rooms may report `Creating` before reaching `Default`; use read-only `list_rooms` to check their state. The API can return `RoomStillCreating` if a write is attempted too early; do not retry write actions automatically. `InsufficientPlan` indicates that the account lacks Room API access. [Nomi's Rooms API](https://api.nomi.ai/docs/category/api-reference/).
 
 ### Timeouts and missing replies
 
@@ -174,7 +203,7 @@ Some Nomi AI versions take longer to generate a reply than the API's timeout all
 
 **The reply may still be visible in the companion's conversation on Nomi.ai**, even though ChatGPT did not receive it through the bridge. Open the chat on the Nomi side to read the reply and confirm what happened.
 
-**Do not automatically retry a failed message POST.** It could send a duplicate. If timeouts occur frequently with a particular Nomi, try switching that companion to another AI version; some respond faster than others.
+**Do not automatically retry any failed write.** It could create a duplicate message, reply or Room. Room writes report `operationStatus`: `not_started` for local validation failures or recognized upstream rejections, `confirmed` when a valid receipt is returned, and `unknown` when the outcome cannot be established. On `unknown`, inspect the Room or use read-only discovery before considering a separately authorized action. If timeouts occur frequently with a particular Nomi, try switching that companion to another AI version; some respond faster than others.
 
 ## Security and privacy
 
@@ -190,6 +219,8 @@ The installation above describes a private, single-user deployment. A shared hos
 | `list_nomis` cannot connect | Check the Site's deployment, API access, and `NOMI_API_KEY` secret. |
 | Authentication fails | Check that the API key is valid and is sent without a `Bearer` prefix. |
 | `message_nomi` returns `NoReply` | Check the Nomi chat before attempting another send. |
+| Room write returns `unknown` or `NoReply` | Check the Room in Nomi.ai or use read-only discovery for creation; do not automatically retry. |
+| Room is still `Creating` | Use `list_rooms` to check readiness before attempting a separately authorized write. |
 | API returns HTTP 429 | Reduce request frequency to respect rate limits. |
 
 ## Documentation
@@ -200,7 +231,7 @@ The installation above describes a private, single-user deployment. A shared hos
 
 ## Versioning
 
-Nomi Bridge uses [Semantic Versioning](https://semver.org/). The current source version is **0.1.0**. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
+Nomi Bridge uses [Semantic Versioning](https://semver.org/). The current source version is **0.2.0**. Version `0.2.0` adds Rooms support; `0.1.0` was the initial individual-chat release. When upgrading an existing deployment, deploy the intended source revision and refresh the plugin tool definitions. Check the deployed revision, MCP version and six-tool discovery; keep the previous working deployment available for rollback. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
 
 ## Contributing
 

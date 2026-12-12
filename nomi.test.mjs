@@ -28,9 +28,14 @@ async function rpc(method, params = {}, env = { NOMI_API_KEY: key }, fetchFn = m
 assert.deepEqual((await rpc('server/discover')).result.supportedVersions, ['2026-07-28']);
 const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
 assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'Package version must use SemVer');
-assert.equal((await rpc('initialize', { protocolVersion: '2026-07-28' })).result.serverInfo.version, pkg.version, 'MCP server and package versions must match');
+const initialized = (await rpc('initialize', { protocolVersion: '2026-07-28' })).result;
+assert.equal(initialized.serverInfo.version, pkg.version, 'MCP server and package versions must match');
+assert.match(initialized.instructions, /Every write operation.*requires explicit user authorization/);
+assert.match(initialized.instructions, /creating Rooms.*requesting Room replies/);
+assert.match(initialized.instructions, /Never automatically retry a write/);
+assert.match(initialized.instructions, /request a Room reply without separate authorization/);
 const tools = (await rpc('tools/list')).result.tools;
-assert.deepEqual(tools.map(t => t.name), ['list_nomis', 'message_nomi']);
+assert.deepEqual(tools.map(t => t.name), ['list_nomis', 'message_nomi', 'list_rooms', 'create_room', 'message_room', 'request_room_reply']);
 assert.equal(tools[1].annotations.readOnlyHint, false);
 assert.equal(tools[1].annotations.idempotentHint, false);
 assert.equal(calls.length, 0, 'Discovery must never contact Nomi');
