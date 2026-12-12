@@ -4,7 +4,7 @@ import { handleRequest } from './worker/index.js';
 // All calls in this file use mocked fetch. No Nomi credentials or real messages.
 const key = 'test-only-key';
 const roomId = '00000000-0000-4000-8000-000000000010';
-const nomiId = '00000000-0000-4000-8000-000000000011';
+const nomiId = '00000000-0000-4000-8000-00000000001a';
 const sentId = '00000000-0000-4000-8000-000000000012';
 const replyId = '00000000-0000-4000-8000-000000000013';
 const room = { uuid: roomId, name: 'Test Room', status: 'Default', note: 'A friendly chat.',
@@ -53,11 +53,20 @@ assert.deepEqual(reply.value, { roomId, nomiId, reply: 'I respond!', replyId });
 assert.equal(calls[3].url, `https://api.nomi.ai/v1/rooms/${roomId}/chat/request`);
 assert.deepEqual(JSON.parse(calls[3].options.body), { nomiUuid: nomiId });
 
+// Omitted optional arguments use defaults; explicit null is rejected below.
+const defaultCreated = await rpc('create_room', { name: room.name, nomi_ids: [nomiId] });
+assert.deepEqual(defaultCreated.value, room);
+assert.equal(calls.length, 5);
+assert.deepEqual(JSON.parse(calls[4].options.body), { name: room.name, note: '', backchannelingEnabled: false, nomiUuids: [nomiId] });
+
 const beforeInvalid = calls.length;
 for (const [tool, args] of [
   ['create_room', { name: '', nomi_ids: [nomiId] }],
   ['create_room', { name: 'X', nomi_ids: [] }],
   ['create_room', { name: 'X', nomi_ids: [nomiId, nomiId] }],
+  ['create_room', { name: 'X', nomi_ids: [nomiId, nomiId.toUpperCase()] }],
+  ['create_room', { name: 'X', nomi_ids: [nomiId], note: null }],
+  ['create_room', { name: 'X', nomi_ids: [nomiId], backchanneling_enabled: null }],
   ['create_room', { name: 'X', nomi_ids: ['../fake'] }],
   ['create_room', { name: 'X', nomi_ids: [nomiId], note: 'x'.repeat(1001) }],
   ['create_room', { name: 'X', nomi_ids: [nomiId], backchanneling_enabled: 'yes' }],
@@ -78,6 +87,11 @@ assert.equal(calls.length, beforeInvalid, 'No key must not create a room');
 for (const [name, tool, args, status, body, expected] of [
   ['room create rejected', 'create_room', { name: 'X', nomi_ids: [nomiId] }, 403, { error: { type: 'InsufficientPlan', secret: 'PRIVATE_DATA' } }, 'not_started'],
   ['room create status ambiguous', 'create_room', { name: 'X', nomi_ids: [nomiId] }, 500, { error: { type: 'NoResponseFromServer' } }, 'unknown'],
+  ['malformed creation receipt: null participant', 'create_room', { name: 'X', nomi_ids: [nomiId] }, 201, { ...room, nomis: [null] }, 'unknown'],
+  ['malformed creation receipt: object UUID', 'create_room', { name: 'X', nomi_ids: [nomiId] }, 201, { ...room, nomis: [{ uuid: { toString: null }, name: 'Test Nomi' }] }, 'unknown'],
+  ['malformed creation receipt: array UUID', 'create_room', { name: 'X', nomi_ids: [nomiId] }, 201, { ...room, uuid: [roomId] }, 'unknown'],
+  ['malformed send receipt: object UUID', 'message_room', { room_id: roomId, message: 'Hello room!' }, 200, { sentMessage: { uuid: { toString: null }, text: 'Hello room!' } }, 'unknown'],
+  ['malformed reply receipt: array UUID', 'request_room_reply', { room_id: roomId, nomi_id: nomiId }, 200, { replyMessage: { uuid: [replyId], text: 'I respond!' } }, 'unknown'],
   ['room send NoReply', 'message_room', { room_id: roomId, message: 'Hello room!' }, 500, { error: { type: 'NoReply' } }, 'unknown'],
   ['room rejected before send', 'message_room', { room_id: roomId, message: 'Hello room!' }, 400, { error: { type: 'RoomStillCreating' } }, 'not_started'],
   ['room reply timed out', 'request_room_reply', { room_id: roomId, nomi_id: nomiId }, 500, { error: { type: 'NoReply', secret: 'PRIVATE_DATA' } }, 'unknown'],
