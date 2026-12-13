@@ -57,6 +57,20 @@ for (const [changes, payload, expected] of [
   assert.deepEqual(report(res), expected);
   assert.ok(!JSON.stringify(res).includes(secret));
 }
+// The same validator is used for update receipts. Accept live Roleplay metadata.
+const roleplayReceipt = { ...room, name: 'Renamed', nomis: room.nomis.map(n => ({
+  ...n, gender: 'Female', created: '2026-04-02T18:47:30.249Z', relationshipType: 'Roleplay',
+})) };
+let roleplayCalls = 0;
+const roleplayUpdate = await call({ room_id: roomId, name: 'Renamed' }, async (url, opts) => {
+  roleplayCalls++;
+  assert.equal(opts.method, 'PUT');
+  assert.deepEqual(JSON.parse(opts.body), { name: 'Renamed' });
+  return Response.json({ ...roleplayReceipt, type: 'ApiRoom', settings: {}, generatingSpeechGroupChatMessageId: null });
+});
+assert.equal(roleplayCalls, 1);
+assert.ok(!roleplayUpdate.result.isError);
+assert.deepEqual(report(roleplayUpdate), roleplayReceipt);
 let invalidCalls = 0;
 const invalidFetch = async () => { invalidCalls++; return Response.json(room); };
 for (const args of [

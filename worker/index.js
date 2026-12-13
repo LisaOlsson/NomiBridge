@@ -55,7 +55,8 @@ function nomiDetails(nomi, optionalMetadata = false) {
   const { uuid, name, gender, created, relationshipType } = nomi;
   if ((!optionalMetadata || gender !== undefined) && !['Male', 'Female', 'Non Binary'].includes(gender)) return null;
   if ((!optionalMetadata || created !== undefined) && !isTimestamp(created)) return null;
-  if ((!optionalMetadata || relationshipType !== undefined) && !['Mentor', 'Friend', 'Romantic'].includes(relationshipType)) return null;
+  // Roleplay is also returned by the live API (December 2026).
+  if ((!optionalMetadata || relationshipType !== undefined) && !['Mentor', 'Friend', 'Romantic', 'Roleplay'].includes(relationshipType)) return null;
   return { uuid, name, ...(gender !== undefined ? { gender } : {}), ...(created !== undefined ? { created } : {}),
     ...(relationshipType !== undefined ? { relationshipType } : {}) };
 }

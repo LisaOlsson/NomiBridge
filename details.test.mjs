@@ -90,4 +90,26 @@ const briefRoom = { ...room, nomis: [{ uuid: nomiId, name: nomi.name }] };
 const brief = await rpc('tools/call', { name: 'get_room', arguments: { room_id: roomId } },
   async () => Response.json(briefRoom));
 assert.deepEqual(JSON.parse(brief.result.content[0].text), briefRoom);
+// Live API regression: Roleplay companions appear both directly and inside Rooms.
+for (const relationshipType of ['Mentor', 'Friend', 'Romantic', 'Roleplay']) {
+  const companion = { ...nomi, relationshipType };
+  const response = await rpc('tools/call', { name: 'get_nomi', arguments: { nomi_id: nomiId } },
+    async () => Response.json(companion));
+  assert.ok(!response.result.isError);
+  assert.deepEqual(JSON.parse(response.result.content[0].text), companion);
+}
+const roleplayRoom = { ...room, nomis: [
+  { ...nomi, relationshipType: 'Roleplay' },
+  { ...nomi, uuid: '00000000-0000-4000-8000-00000000003c', name: 'Second Nomi', relationshipType: 'Roleplay' },
+] };
+const liveShape = await rpc('tools/call', { name: 'get_room', arguments: { room_id: roomId } },
+  async () => Response.json({ ...roleplayRoom, type: 'ApiRoom', settings: { imageSystem: null, imageStyle: 'Realistic' },
+    generatingSpeechGroupChatMessageId: null }));
+assert.ok(!liveShape.result.isError);
+assert.deepEqual(JSON.parse(liveShape.result.content[0].text), roleplayRoom);
+for (const relationshipType of ['UnknownType', null, 123]) {
+  const response = await rpc('tools/call', { name: 'get_nomi', arguments: { nomi_id: nomiId } },
+    async () => Response.json({ ...nomi, relationshipType }));
+  assert.equal(response.result.isError, true);
+}
 console.log('PASS: Stage 1 companion and Room details, read-only discovery, projection, identity checks and sanitized errors (mock network only).');
