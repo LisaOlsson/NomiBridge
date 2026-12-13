@@ -2,7 +2,7 @@
 
 **Let ChatGPT talk directly with your Nomi.ai companions.**
 
-**Version:** `0.3.0` (development candidate; live verification pending) · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
+**Version:** `0.3.0` · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
 
 Nomi Bridge connects your existing ChatGPT conversations with your existing [Nomi.ai](https://nomi.ai/) companions. ChatGPT can find your Nomis, send them messages, receive their replies, and carry on a conversation without manually copying messages between apps.
 
@@ -10,7 +10,8 @@ The integration uses Nomi's [official API](https://api.nomi.ai/docs/) and the [M
 
 ## Features
 
-- **Discover companions** using `list_nomis()`.
+- **Discover companions** using `list_nomis()` and inspect their details with `get_nomi()`.
+- **Understand companion appearances** by retrieving their avatars with `get_nomi_avatar()` in an image-capable ChatGPT client.
 - **Talk to existing Nomis** using `message_nomi(nomi_id, message)`.
 - **Work with Rooms**: discover group chats, inspect their details, create, modify or delete Rooms, send messages, and request a chosen Nomi's reply.
 - **Have longer conversations** with follow-up messages from ChatGPT.
@@ -33,9 +34,9 @@ Individual messages are sent to a Nomi's existing main chat; Room messages are s
 | `get_room(room_id)` | Reads Room details, settings, timestamps and participants. |
 | `update_room(room_id, name?, note?, nomi_ids?, backchanneling_enabled?)` | Changes only the supplied Room properties. Participant lists are replacements. |
 | `delete_room(room_id, confirm)` | Deletes a specifically authorized Room; requires `confirm: true`. |
-| `get_nomi_avatar(nomi_id)` | Retrieves a WebP avatar as native MCP image content; client viewing is pending live verification. |
+| `get_nomi_avatar(nomi_id)` | Retrieves a WebP avatar as native MCP image content for visual interpretation by ChatGPT, where supported. |
 
-The development candidate implements all eleven documented Nomi API operations. Avatar retrieval is mock-tested, but end-to-end viewing in ChatGPT remains unverified. Voice, sending images, and full chat-history retrieval are not supported.
+Version 0.3.0 implements all eleven Nomi v1 REST operations documented as of December 13, 2026. All five new tools have passed controlled live verification. ChatGPT can interpret retrieved avatars in the tested client, but displaying the original image inline to the user is not supported by the tested interface. Voice, sending images, and full chat-history retrieval are not supported.
 
 ## How it works
 
@@ -85,9 +86,24 @@ The same checks run automatically through GitHub Actions on pushes and pull requ
 
 These commands use mocked Nomi responses and do not send real messages or modify Rooms. The generated `dist/` folder is ignored by Git. The build embeds the full Git SHA of a clean checkout in the private status page; dirty checkouts and source archives report `unknown`. Build from the exact clean commit for deployment verification. Artifact validation checks version, revision and tool discovery.
 
-### v0.3.0 candidate verification
+### v0.3.0 verification
 
-The new detail, update, delete and avatar tools have offline regression coverage. Live verification of these endpoints and avatar image visibility in the actual ChatGPT client remains a release gate. The source branch is not yet a published release.
+On December 13, 2026, the initial candidate at [`07af981`](https://github.com/LisaOlsson/NomiBridge/commit/07af981b6105bbdc3304fad726f2c620426a64e0) passed independent code review and offline verification, including all six mock test suites, production build and artifact validation ([CI #20](https://github.com/LisaOlsson/NomiBridge/actions/runs/49105726963)). Its private status page confirmed version 0.3.0, the exact source SHA and eleven available tools.
+
+Live companion and Room detail reads exposed an undocumented relationship type, `Roleplay`. Direct read-only upstream requests confirmed the value in both responses. The targeted fix [`9bdc12a`](https://github.com/LisaOlsson/NomiBridge/commit/9bdc12aa0b633fec981bd07e228d094eeb9945c7) passed [CI #21](https://github.com/LisaOlsson/NomiBridge/actions/runs/49110745549), including new regressions for companion details, Room details and update receipts. The maintainer deployed the fix, and subsequent live requests confirmed the corrected behavior. The updated deployment's exact SHA was not independently rechecked on its status page.
+
+| Operation | Live verification |
+| --- | --- |
+| `list_nomis`, `list_rooms` | Discovery passed on the v0.3.0 deployment. |
+| `get_nomi`, `get_room` | Both passed after the Roleplay fix; matching IDs and expected detail fields were returned. |
+| `get_nomi_avatar` | Native WebP image reached the model and was visually interpreted; the maintainer confirmed the description matched the chosen avatar. |
+| `update_room` | One authorized update changed the disposable Room's name, note and backchanneling setting; a separate GET confirmed persistence, unchanged membership and identity, and an updated timestamp. |
+| `delete_room` | One separately authorized deletion returned a confirmed receipt; subsequent discovery verified the Room's absence and a count decrease from six to five. |
+| `message_nomi`, `create_room`, `message_room`, `request_room_reply` | Previously verified live; retained regression coverage, not repeated in v0.3.0. |
+
+All five new endpoints passed live verification. The writes were separately authorized and performed once, with no automatic retries or new messages. Room participant replacement is covered by offline tests but was not tested live. The raw HTTP success status of the deletion was not independently recorded; the confirmed bridge receipt and subsequent absence establish the observed outcome. Maximum image transport size remains unverified. The avatar is accessible to the model, not necessarily displayable inline to the user.
+
+The verification record spans two privately deployed candidate revisions, not a fresh live test of every operation on a single final release commit. See the [v0.3.0 roadmap and completion record](docs/v0.3.0-roadmap.md) for release gates and historical implementation details.
 
 ### v0.2.0 verification
 
@@ -125,15 +141,17 @@ Expose the included MCP tools for individual chats and Rooms:
 - update_room(room_id, name?, note?, nomi_ids?, backchanneling_enabled?)
 - delete_room(room_id, confirm)
 
-Build from a clean checkout of the intended source revision. Verify
-version, revision and tool count on the private status page. Verify
-native avatar image transport without claiming visual access if the
-client cannot display or interpret the image.
+Build from a clean checkout of the exact intended source commit,
+not the modified Site checkout. Preserve the generated Worker's
+source revision while applying the existing Site identity through
+the deployment manifest. Retain the previous deployment for rollback.
+Verify version, source revision and tool count on the private status
+page and refresh the plugin tool definitions. Check native avatar
+image interpretation without claiming visual access if unsupported.
 
 Room messages and reply requests are separate operations. Require
 explicit authorization for each write, including Room creation,
-updates and deletion, and
-separate authorization for a reply request.
+updates and deletion, and separate authorization for a reply request.
 
 API documentation: https://api.nomi.ai/docs/
 
@@ -189,6 +207,12 @@ You can also continue the conversation naturally without repeatedly specifying t
 
 > Show me my Nomis and let me choose who you should talk to.
 
+**Inspect an avatar**
+
+> Retrieve my selected Nomi's avatar and describe what you can actually see. Do not send a message.
+
+The tested client can interpret the original image but cannot directly embed it in an assistant reply. A description is not a replacement image.
+
 **Try a Room (with an existing Room)**
 
 > List my Nomi Rooms and their participants. Don't send any messages yet.
@@ -223,6 +247,10 @@ Nomi documents a limit of **400 characters per message for free accounts** and *
 
 A Room message is not a request for a Nomi response. A Game Master can send a scene through `message_room`, then use `request_room_reply` to choose one participant's turn. **Both actions write to the Room and require explicit authorization.** Room creation is also a persistent write requiring authorization. The optional creation note defaults to an empty string and backchanneling defaults to disabled; explicit null values are invalid. Nomi's reply-request endpoint has a 15-second timeout; if it returns `NoReply`, inspect the Room on Nomi.ai before requesting another reply. Newly created Rooms may report `Creating` before reaching `Default`; use read-only `list_rooms` to check their state. The API can return `RoomStillCreating` if a write is attempted too early; do not retry write actions automatically. `InsufficientPlan` indicates that the account lacks Room API access. [Nomi's Rooms API](https://api.nomi.ai/docs/category/api-reference/).
 
+### Companion details
+
+The bridge accepts the documented relationship types `Mentor`, `Friend` and `Romantic`, plus `Roleplay`, which was observed in live API responses in December 2026. Details return selected identity and metadata fields, not arbitrary upstream properties or private backstories.
+
 ### Room management
 
 Use `get_room` before editing or deleting a specific Room. An update sends only explicitly supplied fields; an empty note and disabled backchanneling are valid, but explicit null is not. A supplied participant list replaces the current list (1–10 distinct companion UUIDs); review the current and proposed memberships before authorization. Note updates may time out after 20 seconds. An ambiguous combined update may have partially applied; reconcile with `get_room` without retrying automatically.
@@ -231,7 +259,7 @@ Deletion requires explicit authorization for the specific identified Room and `c
 
 ### Avatar retrieval
 
-`get_nomi_avatar` returns the WebP in a native MCP image content block, not a public URL or a base64 text dump. The worker limits images to 5 MiB while reading, and screens the WebP container for truncation and invalid chunk bounds. This is not a full pixel decoder. The actual ChatGPT client's image transport and size limits still need live verification. No external conversion service or image storage is used.
+`get_nomi_avatar` returns the WebP in a native MCP image content block, not a public URL or a base64 text dump. The worker limits images to 5 MiB while reading, and screens the WebP container for truncation and invalid chunk bounds. This is not a full pixel decoder. Native WebP transport and model-level visual interpretation passed a live test in the installed ChatGPT plugin. The tested interface did not allow the assistant to embed the original image inline for the user. Other clients may behave differently. The 5 MiB limit is an adapter bound, not a verified end-to-end hosting limit; base64 expansion can produce approximately 6.67 MiB before JSON overhead. No external conversion service or image storage is used.
 
 ### Timeouts and missing replies
 
@@ -258,6 +286,8 @@ The installation above describes a private, single-user deployment. A shared hos
 | Room write returns `unknown` or `NoReply` | Check the Room in Nomi.ai or use read-only discovery for creation; do not automatically retry. |
 | Room is still `Creating` | Use `list_rooms` to check readiness before attempting a separately authorized write. |
 | API returns HTTP 429 | Reduce request frequency to respect rate limits. |
+| Avatar cannot be displayed inline | Ask ChatGPT to describe the retrieved image if visual input is available; view the original in Nomi.ai. Do not treat generated lookalikes as the retrieved original. |
+| Avatar is too large or cannot be interpreted | The bridge accepts up to 5 MiB of WebP data; the client may impose a lower transport limit. |
 
 ## Documentation
 
@@ -267,7 +297,7 @@ The installation above describes a private, single-user deployment. A shared hos
 
 ## Versioning
 
-Nomi Bridge uses [Semantic Versioning](https://semver.org/). The current development source version is **0.3.0**. Version `0.2.0` introduced Rooms support; `0.1.0` was the initial individual-chat release. The v0.3.0 candidate adds companion and Room details, Room editing and deletion, and an experimental avatar endpoint pending live transport verification. When upgrading an existing deployment, deploy the intended source revision and refresh the plugin tool definitions. Check the deployed revision on the status page, MCP version and eleven-tool discovery; keep the previous working deployment available for rollback. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
+Nomi Bridge uses [Semantic Versioning](https://semver.org/). The source version is **0.3.0**. Version `0.2.0` introduced Rooms support; `0.1.0` was the initial individual-chat release. Version `0.3.0` adds companion and Room details, Room editing and deletion, and native avatar retrieval, completing the eleven documented API operations. When upgrading an existing deployment, deploy the intended source revision and refresh the plugin tool definitions. Check the deployed revision on the status page, MCP version and eleven-tool discovery; keep the previous working deployment available for rollback. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
 
 ## Contributing
 
