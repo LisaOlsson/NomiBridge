@@ -65,6 +65,68 @@ export async function getNomi(nomiId, apiKey, fetchFn = fetch) {
   return nomi;
 }
 
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
+export async function getNomiAvatar(nomiId, apiKey, fetchFn = fetch) {
+  if (typeof nomiId !== 'string' || !UUID.test(nomiId)) throw new Error('nomi_id must be a Nomi UUID from list_nomis.');
+  const response = await request(apiKey, `/nomis/${nomiId}/avatar`, { method: 'GET' }, fetchFn);
+  if (!response.ok) {
+    let type;
+    try { type = (await response.json())?.error?.type; } catch { /* Do not expose upstream bodies. */ }
+    const known = ['NomiNotFound', 'NotFound', 'InvalidRouteParams', 'Unauthorized', 'InvalidAPIKey', 'TooManyRequests'].includes(type);
+    throw new Error(`Nomi API returned HTTP ${response.status}${known ? ` (${type})` : ''}.`);
+  }
+  const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (mimeType !== 'image/webp' || response.status !== 200 || !response.body) {
+    throw new Error('Nomi returned an unexpected avatar response.');
+  }
+  if (Number(response.headers.get('content-length')) > MAX_AVATAR_BYTES) {
+    throw new Error('Nomi avatar exceeds the 5 MiB limit.');
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_AVATAR_BYTES) {
+        // Do not wait for an untrusted upstream to finish cancelling.
+        reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+    }
+  } catch { throw new Error('Nomi returned an unreadable avatar.'); }
+  finally { reader.releaseLock(); }
+  if (size > MAX_AVATAR_BYTES) throw new Error('Nomi avatar exceeds the 5 MiB limit.');
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const fourCC = offset => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+  if (size < 20 || fourCC(0) !== 'RIFF' || fourCC(8) !== 'WEBP'
+    || new DataView(bytes.buffer).getUint32(4, true) + 8 !== size) {
+    throw new Error('Nomi returned an invalid or truncated WebP avatar.');
+  }
+  // Check container chunk bounds, not pixel decoding.
+  let hasImage = false;
+  const view = new DataView(bytes.buffer);
+  for (let pos = 12; pos < size;) {
+    if (pos + 8 > size) throw new Error('Nomi returned an invalid or truncated WebP avatar.');
+    const tag = fourCC(pos);
+    const length = view.getUint32(pos + 4, true);
+    if (tag === 'VP8 ' || tag === 'VP8L' || tag === 'ANMF') hasImage ||= length > 0;
+    pos += 8 + length + (length % 2);
+    if (pos > size) throw new Error('Nomi returned an invalid or truncated WebP avatar.');
+  }
+  if (!hasImage) throw new Error('Nomi returned an invalid or truncated WebP avatar.');
+  // Multiples of three avoid intermediate base64 padding; no giant spread or Node-only Buffer.
+  const encoded = [];
+  for (let i = 0; i < size; i += 24576) encoded.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+  return { type: 'image', mimeType: 'image/webp', data: encoded.join('') };
+}
+
 // Only documented error identifiers may enter diagnostics. Never log raw bodies.
 const rejectionTypes = new Set([
   'Unauthorized', 'InvalidAPIKey', 'NomiNotFound', 'InvalidRouteParams',
@@ -451,6 +513,18 @@ const tools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
+  {
+    name: 'get_nomi_avatar',
+    title: 'Get a Nomi avatar',
+    description: 'Retrieve the actual avatar image for an existing Nomi as native MCP WebP image content. Resolve the UUID with list_nomis; never guess. Read-only, no messages or external image hosting. If image content is unavailable in the client, report that limitation rather than claiming to see it.',
+    inputSchema: {
+      type: 'object',
+      properties: { nomi_id: { type: 'string', pattern: UUID.source, description: 'Companion UUID from list_nomis().' } },
+      required: ['nomi_id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
 ];
 
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -494,7 +568,7 @@ async function mcp(request, env, fetchFn) {
         message_room: ['room_id', 'message'], request_room_reply: ['room_id', 'nomi_id'],
         get_nomi: ['nomi_id'], get_room: ['room_id'],
         update_room: ['room_id', 'name', 'note', 'nomi_ids', 'backchanneling_enabled'],
-        delete_room: ['room_id', 'confirm'],
+        delete_room: ['room_id', 'confirm'], get_nomi_avatar: ['nomi_id'],
       }[params.name];
       if (typeof args !== 'object' || args === null || Array.isArray(args) || Object.keys(args).some(k => !allowed.includes(k))) {
         return rpcError(id, -32602, 'Invalid tool arguments');
@@ -504,6 +578,7 @@ async function mcp(request, env, fetchFn) {
         switch (params.name) {
           case 'list_nomis': value = await listNomis(env.NOMI_API_KEY, fetchFn); break;
           case 'get_nomi': value = await getNomi(args.nomi_id, env.NOMI_API_KEY, fetchFn); break;
+          case 'get_nomi_avatar': value = await getNomiAvatar(args.nomi_id, env.NOMI_API_KEY, fetchFn); break;
           case 'get_room': value = await getRoom(args.room_id, env.NOMI_API_KEY, fetchFn); break;
           case 'update_room': value = await updateRoom(args.room_id, args, env.NOMI_API_KEY, fetchFn); break;
           case 'delete_room': value = await deleteRoom(args.room_id, args.confirm, env.NOMI_API_KEY, fetchFn); break;
@@ -513,7 +588,7 @@ async function mcp(request, env, fetchFn) {
           case 'message_room': value = await messageRoom(args.room_id, args.message, env.NOMI_API_KEY, fetchFn); break;
           case 'request_room_reply': value = await requestRoomReply(args.room_id, args.nomi_id, env.NOMI_API_KEY, fetchFn); break;
         }
-        result = { content: [{ type: 'text', text: JSON.stringify(value) }] };
+        result = { content: params.name === 'get_nomi_avatar' ? [value] : [{ type: 'text', text: JSON.stringify(value) }] };
       } catch (error) {
         // Return selected receipt fields to the caller, never raw bodies or credentials.
         const message = error instanceof SyntaxError ? 'Nomi returned invalid JSON; do not automatically retry a send.' : error.message;
