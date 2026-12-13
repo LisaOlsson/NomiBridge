@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleRequest } from './worker/index.js';
+import { handleRequest } from '../worker/index.js';
 
 // All calls in this file use mocked fetch. No Nomi credentials or real messages.
 const key = 'test-only-key';

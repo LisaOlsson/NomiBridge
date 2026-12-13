@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleRequest } from './worker/index.js';
+import { handleRequest } from '../worker/index.js';
 
 // A real 16x16 synthetic red WebP; all fetches are mocked.
 const fixture = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvD8ADAAdQo7ZXpv+BiOh/AAA=', 'base64');

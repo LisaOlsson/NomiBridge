@@ -1,5 +1,21 @@
+# Generated output
 dist/
 site.tar.gz
+node_modules/
+coverage/
+
+# Credentials and machine-specific settings
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+*.local
+*.key
+*.pem
+.openai/*.local.json
+
+# Local development output
+*.log
+tmp/
+private/

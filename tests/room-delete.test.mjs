@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleRequest } from './worker/index.js';
+import { handleRequest } from '../worker/index.js';
 
 // Stage 3: mocked fetch only; no real deletion.
 const key = 'mock-delete-secret';

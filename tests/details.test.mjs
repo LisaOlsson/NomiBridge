@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handleRequest } from './worker/index.js';
+import { handleRequest } from '../worker/index.js';
 
 // Stage 1: every upstream request is injected and mocked.
 const key = 'mock-detail-secret';

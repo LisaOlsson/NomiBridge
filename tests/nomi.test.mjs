@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import worker, { handleRequest } from './worker/index.js';
+import worker, { handleRequest } from '../worker/index.js';
 
 // Adapted from the supplied starter test. Every network call is mocked.
 const nomiId = '00000000-0000-4000-8000-000000000001';
@@ -26,7 +26,7 @@ async function rpc(method, params = {}, env = { NOMI_API_KEY: key }, fetchFn = m
   return response.json();
 }
 assert.deepEqual((await rpc('server/discover')).result.supportedVersions, ['2026-07-28']);
-const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
+const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'Package version must use SemVer');
 const initialized = (await rpc('initialize', { protocolVersion: '2026-07-28' })).result;
 assert.equal(initialized.serverInfo.version, pkg.version, 'MCP server and package versions must match');
