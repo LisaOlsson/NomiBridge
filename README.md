@@ -2,7 +2,7 @@
 
 **Let ChatGPT talk directly with your Nomi.ai companions.**
 
-**Version:** `0.2.0` · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
+**Version:** `0.3.0` (development candidate; live verification pending) · **Source:** [GitHub — LisaOlsson/NomiBridge](https://github.com/LisaOlsson/NomiBridge)
 
 Nomi Bridge connects your existing ChatGPT conversations with your existing [Nomi.ai](https://nomi.ai/) companions. ChatGPT can find your Nomis, send them messages, receive their replies, and carry on a conversation without manually copying messages between apps.
 
@@ -12,7 +12,7 @@ The integration uses Nomi's [official API](https://api.nomi.ai/docs/) and the [M
 
 - **Discover companions** using `list_nomis()`.
 - **Talk to existing Nomis** using `message_nomi(nomi_id, message)`.
-- **Work with Rooms**: discover group chats, create a Room, send messages, and request a chosen Nomi's reply.
+- **Work with Rooms**: discover group chats, inspect their details, create, modify or delete Rooms, send messages, and request a chosen Nomi's reply.
 - **Have longer conversations** with follow-up messages from ChatGPT.
 - **Keep your regular ChatGPT context**, rather than starting over with a separate API assistant.
 - **Experiment with in-character and out-of-character conversations**, including the `[OOC: ...]` convention.
@@ -29,8 +29,13 @@ Individual messages are sent to a Nomi's existing main chat; Room messages are s
 | `create_room(name, nomi_ids, note?, backchanneling_enabled?)` | Creates a Room with 1–10 existing Nomis. |
 | `message_room(room_id, message)` | Posts one message to a Room; returns a send receipt, **not** a reply. |
 | `request_room_reply(room_id, nomi_id)` | Requests one Nomi participant's next message; returns their reply when available. |
+| `get_nomi(nomi_id)` | Reads companion identity, gender, creation timestamp and relationship type. |
+| `get_room(room_id)` | Reads Room details, settings, timestamps and participants. |
+| `update_room(room_id, name?, note?, nomi_ids?, backchanneling_enabled?)` | Changes only the supplied Room properties. Participant lists are replacements. |
+| `delete_room(room_id, confirm)` | Deletes a specifically authorized Room; requires `confirm: true`. |
+| `get_nomi_avatar(nomi_id)` | Retrieves a WebP avatar as native MCP image content; client viewing is pending live verification. |
 
-The current integration supports one-to-one text chat and basic Rooms operations. Voice, images, Room editing/deletion, and full chat-history retrieval are not supported.
+The development candidate implements all eleven documented Nomi API operations. Avatar retrieval is mock-tested, but end-to-end viewing in ChatGPT remains unverified. Voice, sending images, and full chat-history retrieval are not supported.
 
 ## How it works
 
@@ -60,6 +65,9 @@ The source is included in this repository:
 | `worker/index.js` | Nomi API adapter, MCP tool handlers, and the private status page. |
 | `nomi.test.mjs` | Mock-network tests for individual chats. |
 | `rooms.test.mjs` | Mock-network tests for Rooms, error handling, and no-retry behavior. |
+| `details.test.mjs` | Mock tests for individual companion and Room details. |
+| `room-update.test.mjs` / `room-delete.test.mjs` | Mock tests for Room updates and deletion. |
+| `avatar.test.mjs` | Mock tests for native image responses, size bounds and malformed avatars. |
 | `scripts/build.sh` | Builds the Site artifact in `dist/`. |
 | `scripts/validate-artifact.mjs` | Checks the generated artifact. |
 | `.openai/hosting.json` | Site capability configuration; Work assigns the deployment's own Site identity. |
@@ -75,7 +83,11 @@ npm run validate
 
 The same checks run automatically through GitHub Actions on pushes and pull requests.
 
-These commands use mocked Nomi responses and do not send real messages or create Rooms. The generated `dist/` folder is ignored by Git.
+These commands use mocked Nomi responses and do not send real messages or modify Rooms. The generated `dist/` folder is ignored by Git. The build embeds the full Git SHA of a clean checkout in the private status page; dirty checkouts and source archives report `unknown`. Build from the exact clean commit for deployment verification. Artifact validation checks version, revision and tool discovery.
+
+### v0.3.0 candidate verification
+
+The new detail, update, delete and avatar tools have offline regression coverage. Live verification of these endpoints and avatar image visibility in the actual ChatGPT client remains a release gate. The source branch is not yet a published release.
 
 ### v0.2.0 verification
 
@@ -109,9 +121,18 @@ Expose the included MCP tools for individual chats and Rooms:
 - list_nomis(), message_nomi(nomi_id, message)
 - list_rooms(), create_room(name, nomi_ids, note, backchanneling_enabled)
 - message_room(room_id, message), request_room_reply(room_id, nomi_id)
+- get_nomi(nomi_id), get_room(room_id), get_nomi_avatar(nomi_id)
+- update_room(room_id, name?, note?, nomi_ids?, backchanneling_enabled?)
+- delete_room(room_id, confirm)
+
+Build from a clean checkout of the intended source revision. Verify
+version, revision and tool count on the private status page. Verify
+native avatar image transport without claiming visual access if the
+client cannot display or interpret the image.
 
 Room messages and reply requests are separate operations. Require
-explicit authorization for each write, including Room creation, and
+explicit authorization for each write, including Room creation,
+updates and deletion, and
 separate authorization for a reply request.
 
 API documentation: https://api.nomi.ai/docs/
@@ -190,6 +211,11 @@ Nomi Bridge uses these official endpoints:
 | `POST` | `/v1/rooms` | Create a Room with `name`, `note`, `backchannelingEnabled`, and `nomiUuids`. |
 | `POST` | `/v1/rooms/{uuid}/chat` | Post a message to a Room (send receipt only). |
 | `POST` | `/v1/rooms/{uuid}/chat/request` | Request a named Nomi participant's reply using `nomiUuid`. |
+| `GET` | `/v1/nomis/{uuid}` | Read individual companion details. |
+| `GET` | `/v1/rooms/{uuid}` | Read individual Room details. |
+| `PUT` | `/v1/rooms/{uuid}` | Update supplied Room properties. |
+| `DELETE` | `/v1/rooms/{uuid}` | Delete a Room; empty response. |
+| `GET` | `/v1/nomis/{uuid}/avatar` | Retrieve the companion's WebP avatar. |
 
 Nomi documents a limit of **400 characters per message for free accounts** and **800 for subscribed accounts**, along with API rate limits.
 
@@ -197,13 +223,23 @@ Nomi documents a limit of **400 characters per message for free accounts** and *
 
 A Room message is not a request for a Nomi response. A Game Master can send a scene through `message_room`, then use `request_room_reply` to choose one participant's turn. **Both actions write to the Room and require explicit authorization.** Room creation is also a persistent write requiring authorization. The optional creation note defaults to an empty string and backchanneling defaults to disabled; explicit null values are invalid. Nomi's reply-request endpoint has a 15-second timeout; if it returns `NoReply`, inspect the Room on Nomi.ai before requesting another reply. Newly created Rooms may report `Creating` before reaching `Default`; use read-only `list_rooms` to check their state. The API can return `RoomStillCreating` if a write is attempted too early; do not retry write actions automatically. `InsufficientPlan` indicates that the account lacks Room API access. [Nomi's Rooms API](https://api.nomi.ai/docs/category/api-reference/).
 
+### Room management
+
+Use `get_room` before editing or deleting a specific Room. An update sends only explicitly supplied fields; an empty note and disabled backchanneling are valid, but explicit null is not. A supplied participant list replaces the current list (1–10 distinct companion UUIDs); review the current and proposed memberships before authorization. Note updates may time out after 20 seconds. An ambiguous combined update may have partially applied; reconcile with `get_room` without retrying automatically.
+
+Deletion requires explicit authorization for the specific identified Room and `confirm: true`. It is destructive, and the bridge cannot recover deleted history. A matching empty HTTP 200 or 204 response confirms the API operation; other unexpected successes or ambiguous errors require read-only reconciliation. A not-found response does not prove that the current invocation deleted the Room. Do not retry or recreate automatically.
+
+### Avatar retrieval
+
+`get_nomi_avatar` returns the WebP in a native MCP image content block, not a public URL or a base64 text dump. The worker limits images to 5 MiB while reading, and screens the WebP container for truncation and invalid chunk bounds. This is not a full pixel decoder. The actual ChatGPT client's image transport and size limits still need live verification. No external conversion service or image storage is used.
+
 ### Timeouts and missing replies
 
 Some Nomi AI versions take longer to generate a reply than the API's timeout allows. In that case, Nomi Bridge may return **HTTP 500 / `NoReply`** even though your message was delivered and the Nomi eventually responded.
 
 **The reply may still be visible in the companion's conversation on Nomi.ai**, even though ChatGPT did not receive it through the bridge. Open the chat on the Nomi side to read the reply and confirm what happened.
 
-**Do not automatically retry any failed write.** It could create a duplicate message, reply or Room. Room writes report `operationStatus`: `not_started` for local validation failures or recognized upstream rejections, `confirmed` when a valid receipt is returned, and `unknown` when the outcome cannot be established. On `unknown`, inspect the Room or use read-only discovery before considering a separately authorized action. If timeouts occur frequently with a particular Nomi, try switching that companion to another AI version; some respond faster than others.
+**Do not automatically retry any failed write.** It could repeat a message, reply or Room creation, or repeat a mutation with unintended effects. Room writes report `operationStatus`: `not_started` for local validation failures or recognized upstream rejections, `confirmed` when a valid receipt is returned, and `unknown` when the outcome cannot be established. On `unknown`, inspect the Room or use read-only discovery before considering a separately authorized action. If timeouts occur frequently with a particular Nomi, try switching that companion to another AI version; some respond faster than others.
 
 ## Security and privacy
 
@@ -231,7 +267,7 @@ The installation above describes a private, single-user deployment. A shared hos
 
 ## Versioning
 
-Nomi Bridge uses [Semantic Versioning](https://semver.org/). The current source version is **0.2.0**. Version `0.2.0` adds Rooms support; `0.1.0` was the initial individual-chat release. When upgrading an existing deployment, deploy the intended source revision and refresh the plugin tool definitions. Check the deployed revision, MCP version and six-tool discovery; keep the previous working deployment available for rollback. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
+Nomi Bridge uses [Semantic Versioning](https://semver.org/). The current development source version is **0.3.0**. Version `0.2.0` introduced Rooms support; `0.1.0` was the initial individual-chat release. The v0.3.0 candidate adds companion and Room details, Room editing and deletion, and an experimental avatar endpoint pending live transport verification. When upgrading an existing deployment, deploy the intended source revision and refresh the plugin tool definitions. Check the deployed revision on the status page, MCP version and eleven-tool discovery; keep the previous working deployment available for rollback. The version in `package.json` matches the version advertised by the MCP server during initialization; the test suite checks that they stay in sync.
 
 ## Contributing
 
