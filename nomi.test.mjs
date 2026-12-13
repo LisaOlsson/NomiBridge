@@ -35,7 +35,7 @@ assert.match(initialized.instructions, /creating Rooms.*requesting Room replies/
 assert.match(initialized.instructions, /Never automatically retry a write/);
 assert.match(initialized.instructions, /request a Room reply without separate authorization/);
 const tools = (await rpc('tools/list')).result.tools;
-assert.deepEqual(tools.map(t => t.name), ['list_nomis', 'message_nomi', 'list_rooms', 'create_room', 'message_room', 'request_room_reply']);
+assert.deepEqual(tools.map(t => t.name), ['list_nomis', 'message_nomi', 'list_rooms', 'create_room', 'message_room', 'request_room_reply', 'get_nomi', 'get_room']);
 assert.equal(tools[1].annotations.readOnlyHint, false);
 assert.equal(tools[1].annotations.idempotentHint, false);
 assert.equal(calls.length, 0, 'Discovery must never contact Nomi');

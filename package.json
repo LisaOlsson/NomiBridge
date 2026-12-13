@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node nomi.test.mjs && node rooms.test.mjs",
+    "test": "node nomi.test.mjs && node rooms.test.mjs && node details.test.mjs",
     "build": "bash scripts/build.sh",
     "validate": "node scripts/validate-artifact.mjs"
   }
