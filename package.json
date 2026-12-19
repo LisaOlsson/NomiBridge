@@ -1,10 +1,10 @@
 {
   "name": "nomi-bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node nomi.test.mjs && node rooms.test.mjs",
+    "test": "node tests/nomi.test.mjs && node tests/rooms.test.mjs && node tests/details.test.mjs && node tests/room-update.test.mjs && node tests/room-delete.test.mjs && node tests/avatar.test.mjs",
     "build": "bash scripts/build.sh",
     "validate": "node scripts/validate-artifact.mjs"
   }
